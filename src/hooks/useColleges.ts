@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { colleges as mockColleges } from "@/data/colleges";
 
 export interface DbCollege {
   id: number;
@@ -26,6 +27,34 @@ export interface DbCollege {
   description: string | null;
 }
 
+// Convert mock data to DbCollege format
+const getMockData = (): DbCollege[] => {
+  return mockColleges.map(c => ({
+    id: c.id,
+    code: null,
+    name: c.name,
+    address: null,
+    city: c.city,
+    state: c.state,
+    pincode: null,
+    category: null, // mock data lacks category map explicitly
+    type: c.type,
+    established: c.established,
+    approvals: c.approvals,
+    campus_area: c.campusArea,
+    courses: c.courses,
+    avg_fees: c.avgFees,
+    admission_exams: c.admissionExams,
+    highest_package: c.highestPackage,
+    avg_package: c.avgPackage,
+    top_recruiters: c.topRecruiters,
+    infrastructure: c.infrastructure,
+    rating: c.rating,
+    image_url: c.image || null,
+    description: c.description || null
+  }));
+};
+
 export function useColleges(options?: {
   search?: string;
   state?: string;
@@ -39,60 +68,61 @@ export function useColleges(options?: {
   return useQuery({
     queryKey: ["colleges", options],
     queryFn: async () => {
-      let query = supabase
-        .from("colleges")
-        .select("*", { count: "exact" });
+      // Use local mock data for currently disconnected DB
+      let filtered = getMockData();
 
       if (options?.search) {
-        query = query.or(
-          `name.ilike.%${options.search}%,city.ilike.%${options.search}%,state.ilike.%${options.search}%`
+        const s = options.search.toLowerCase();
+        filtered = filtered.filter(c => 
+          c.name.toLowerCase().includes(s) || 
+          (c.city && c.city.toLowerCase().includes(s)) || 
+          (c.state && c.state.toLowerCase().includes(s))
         );
       }
 
       if (options?.state) {
-        query = query.eq("state", options.state);
+        filtered = filtered.filter(c => c.state === options.state);
       }
 
       if (options?.city) {
-        query = query.eq("city", options.city);
+        filtered = filtered.filter(c => c.city === options.city);
       }
 
       if (options?.category) {
-        query = query.eq("category", options.category);
+        // Simple case: Since mock doesn't have standard category, you can filter by matching courses.
+        const cat = options.category.toLowerCase();
+        filtered = filtered.filter(c => c.courses?.some(course => course.toLowerCase().includes(cat)));
       }
 
       if (options?.type) {
-        query = query.eq("type", options.type);
+        filtered = filtered.filter(c => c.type === options.type);
       }
 
       // Sorting
-      switch (options?.sortBy) {
-        case "rating":
-          query = query.order("rating", { ascending: false, nullsFirst: false });
-          break;
-        case "fees-low":
-          query = query.order("avg_fees", { ascending: true, nullsFirst: false });
-          break;
-        case "fees-high":
-          query = query.order("avg_fees", { ascending: false, nullsFirst: false });
-          break;
-        case "package":
-          query = query.order("avg_package", { ascending: false, nullsFirst: false });
-          break;
-        case "name":
-          query = query.order("name", { ascending: true });
-          break;
-        default:
-          query = query.order("rating", { ascending: false, nullsFirst: false });
-      }
+      filtered.sort((a, b) => {
+        switch (options?.sortBy) {
+          case "rating":
+            return (b.rating || 0) - (a.rating || 0);
+          case "fees-low":
+            return (a.avg_fees || 0) - (b.avg_fees || 0);
+          case "fees-high":
+            return (b.avg_fees || 0) - (a.avg_fees || 0);
+          case "package":
+            return (b.avg_package || 0) - (a.avg_package || 0);
+          case "name":
+            return a.name.localeCompare(b.name);
+          default:
+            return (b.rating || 0) - (a.rating || 0);
+        }
+      });
 
+      const total = filtered.length;
+      
       const limit = options?.limit || 50;
       const offset = options?.offset || 0;
-      query = query.range(offset, offset + limit - 1);
+      const paginated = filtered.slice(offset, offset + limit);
 
-      const { data, error, count } = await query;
-      if (error) throw error;
-      return { colleges: (data as DbCollege[]) || [], total: count || 0 };
+      return { colleges: paginated, total };
     },
   });
 }
@@ -101,13 +131,9 @@ export function useCollege(id: number) {
   return useQuery({
     queryKey: ["college", id],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("colleges")
-        .select("*")
-        .eq("id", id)
-        .maybeSingle();
-      if (error) throw error;
-      return data as DbCollege | null;
+      const all = getMockData();
+      const college = all.find(c => c.id === id);
+      return college || null;
     },
     enabled: !!id,
   });
@@ -117,14 +143,9 @@ export function useTopColleges(limit = 6) {
   return useQuery({
     queryKey: ["top-colleges", limit],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("colleges")
-        .select("*")
-        .not("rating", "is", null)
-        .order("rating", { ascending: false })
-        .limit(limit);
-      if (error) throw error;
-      return (data as DbCollege[]) || [];
+      let all = getMockData();
+      all.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+      return all.slice(0, limit);
     },
   });
 }
@@ -133,11 +154,8 @@ export function useCollegeCount() {
   return useQuery({
     queryKey: ["college-count"],
     queryFn: async () => {
-      const { count, error } = await supabase
-        .from("colleges")
-        .select("*", { count: "exact", head: true });
-      if (error) throw error;
-      return count || 0;
+      return getMockData().length;
     },
   });
 }
+
