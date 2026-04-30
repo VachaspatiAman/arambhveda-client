@@ -13,6 +13,9 @@ app.use(express.json());
 
 app.post('/api/sync-user', async (req, res) => {
   const { id, email, fullName } = req.body;
+  if (!id | !email | !fullName) {
+    res.status(400).json({success: false})
+  }
   console.log(`Syncing user: ${email} (${id})`);
   
   try {
@@ -20,7 +23,7 @@ app.post('/api/sync-user', async (req, res) => {
       where: { id },
       update: { 
         lastLogin: new Date(), 
-        fullName: fullName || undefined 
+        fullName: fullName || null 
       },
       create: { 
         id, 
