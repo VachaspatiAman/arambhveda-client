@@ -107,8 +107,7 @@ app.post('/api/sync-older', async (_req, res) => {
 });
 
 // ─── DELETE /api/sync-user/:id ──────────────────────────────────────────────
-// Removes a user from the local SQLite mirror by their Supabase UID.
-// Call this when a user is deleted from Supabase so the mirror stays in sync.
+
 app.delete('/api/sync-user/:id', async (req, res) => {
   const { id } = req.params;
 

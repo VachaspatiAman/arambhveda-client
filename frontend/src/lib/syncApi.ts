@@ -66,8 +66,6 @@ export async function syncOlderUsers(): Promise<{ synced: number; failed: number
 
 /**
  * DELETE /api/sync-user/:id
- * Removes a user from the local SQLite mirror by their Supabase UID.
- * Errors are swallowed — a missing mirror entry is not fatal.
  */
 export async function deleteUserFromMirror(id: string): Promise<void> {
   try {
