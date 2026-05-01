@@ -12,7 +12,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { UserPlus, Shield, Trash2 } from "lucide-react";
+import { UserPlus, Shield, Trash2, RefreshCw } from "lucide-react";
+import { syncOlderUsers, deleteUserFromMirror } from "@/lib/syncApi";
 
 type AppRole = "super_admin" | "content_manager" | "seo_manager" | "lead_manager" | "editor";
 
@@ -42,6 +43,7 @@ export default function AdminUsers() {
   const [newName, setNewName] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const isSuperAdmin = hasRole("super_admin");
 
@@ -108,13 +110,33 @@ export default function AdminUsers() {
     }
   };
 
-  const handleDeleteRole = async (roleId: string) => {
-    if (!confirm("Remove this role?")) return;
+  const handleDeleteRole = async (roleId: string, userId: string) => {
+    if (!confirm("Remove this role? The user will also be removed from the local sync mirror.")) return;
     const { error } = await supabase.from("user_roles").delete().eq("id", roleId);
     if (error) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
     } else {
+      // Keep local SQLite mirror in sync with the role removal
+      deleteUserFromMirror(userId);
       qc.invalidateQueries({ queryKey: ["admin-user-roles"] });
+    }
+  };
+
+  const handleSyncOlderUsers = async () => {
+    setSyncing(true);
+    const result = await syncOlderUsers();
+    setSyncing(false);
+    if (result) {
+      toast({
+        title: "Sync complete",
+        description: `${result.synced} user(s) synced, ${result.failed} failed.`,
+      });
+    } else {
+      toast({
+        title: "Sync failed",
+        description: "Could not reach the sync server. Is it running?",
+        variant: "destructive",
+      });
     }
   };
 
@@ -136,7 +158,17 @@ export default function AdminUsers() {
             <h1 className="text-2xl font-bold text-foreground">Users & Roles</h1>
             <p className="text-sm text-muted-foreground">Manage admin team members</p>
           </div>
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={handleSyncOlderUsers}
+              disabled={syncing}
+              title="Pull all Supabase users into the local SQLite mirror"
+            >
+              <RefreshCw className={`h-4 w-4 mr-1 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Syncing…' : 'Sync from Supabase'}
+            </Button>
+            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button><UserPlus className="h-4 w-4 mr-1" /> Add User</Button>
             </DialogTrigger>
@@ -174,6 +206,7 @@ export default function AdminUsers() {
               </div>
             </DialogContent>
           </Dialog>
+          </div>
         </div>
 
         <Card>
@@ -203,7 +236,7 @@ export default function AdminUsers() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button variant="ghost" size="icon" onClick={() => handleDeleteRole(r.id)}>
+                        <Button variant="ghost" size="icon" onClick={() => handleDeleteRole(r.id, r.user_id)}>
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                       </TableCell>

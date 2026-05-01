@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useRef, ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User, Session } from "@supabase/supabase-js";
+import { syncUser } from "@/lib/syncApi";
 
 type AppRole = "super_admin" | "content_manager" | "seo_manager" | "lead_manager" | "editor" | "admin" | "user";
 
@@ -58,13 +59,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       (_event, session) => {
         setSession(session);
         setUser(session?.user ?? null);
-        
+
         if (session?.user) {
           // Use setTimeout to avoid potential Supabase client deadlock
           // where onAuthStateChange callback blocks the client
           setTimeout(() => {
-            fetchRoles(session.user.id).then(() => {
+            const u = session.user;
+            fetchRoles(u.id).then(() => {
               setLoading(false);
+            });
+            // Fire-and-forget sync to local SQLite mirror
+            syncUser({
+              id: u.id,
+              email: u.email ?? '',
+              fullName: u.user_metadata?.full_name ?? u.user_metadata?.display_name ?? null,
             });
           }, 0);
         } else {
@@ -80,8 +88,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        fetchRoles(session.user.id).then(() => {
+        const u = session.user;
+        fetchRoles(u.id).then(() => {
           setLoading(false);
+        });
+        // Sync restored session to local SQLite mirror
+        syncUser({
+          id: u.id,
+          email: u.email ?? '',
+          fullName: u.user_metadata?.full_name ?? u.user_metadata?.display_name ?? null,
         });
       } else {
         setLoading(false);
@@ -96,6 +111,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!error && data.user) {
       // Eagerly fetch roles so isAdmin is set before navigation
       await fetchRoles(data.user.id);
+      // Sync sign-in event to local SQLite mirror
+      syncUser({
+        id: data.user.id,
+        email: data.user.email ?? email,
+        fullName:
+          data.user.user_metadata?.full_name ??
+          data.user.user_metadata?.display_name ??
+          null,
+      });
     }
     return { error: error as Error | null };
   };
